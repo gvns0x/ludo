@@ -10,9 +10,12 @@ export interface ThrowParams {
   strength: number;
 }
 
-const TRAY_SIZE = 10;
 const WALL_HEIGHT = 6;
 const DIE_SIZE = 1.7;
+/** Simulation time scale: >1 makes the dice tumble and settle faster. */
+const SIM_SPEED = 1.45;
+/** Keep the walls this far inside the visible edge so the die never clips. */
+const TRAY_MARGIN = DIE_SIZE * 0.9;
 
 const PIP_LAYOUTS: Record<number, [number, number][]> = {
   1: [[0, 0]],
@@ -62,6 +65,18 @@ function makeFaceTexture(value: number): THREE.CanvasTexture {
   return tex;
 }
 
+function traceRoundedRect(path: THREE.Path, hw: number, hh: number, r: number): void {
+  path.moveTo(-hw + r, -hh);
+  path.lineTo(hw - r, -hh);
+  path.quadraticCurveTo(hw, -hh, hw, -hh + r);
+  path.lineTo(hw, hh - r);
+  path.quadraticCurveTo(hw, hh, hw - r, hh);
+  path.lineTo(-hw + r, hh);
+  path.quadraticCurveTo(-hw, hh, -hw, hh - r);
+  path.lineTo(-hw, -hh + r);
+  path.quadraticCurveTo(-hw, -hh, -hw + r, -hh);
+}
+
 /**
  * A physics dice tray: Three.js rendering + cannon-es simulation.
  * The die is thrown with an impulse, tumbles, bounces off invisible walls,
@@ -74,6 +89,13 @@ export class DiceTray {
   private world: CANNON.World;
   private dieBody: CANNON.Body;
   private dieMesh: THREE.Mesh;
+  private floorMesh: THREE.Mesh | null = null;
+  private rimMesh: THREE.Mesh | null = null;
+  private floorMat: THREE.MeshStandardMaterial;
+  private rimMat: THREE.MeshStandardMaterial;
+  private walls: { body: CANNON.Body; axis: 'x' | 'z'; sign: number }[] = [];
+  private trayHx = 5;
+  private trayHz = 5;
   private rolling = false;
   private settleFrames = 0;
   private rollStartedAt = 0;
@@ -107,25 +129,14 @@ export class DiceTray {
     dir.shadow.camera.bottom = -8;
     this.scene.add(dir);
 
-    // Visible tray floor (subtle felt look), walls stay invisible
-    const floorMat = new THREE.MeshStandardMaterial({
+    // Tray materials; floor/rim geometry is (re)built to fit the canvas in resize()
+    this.floorMat = new THREE.MeshStandardMaterial({
       color: 0x14532d,
       roughness: 0.95,
       transparent: true,
       opacity: 0.92,
     });
-    const floor = new THREE.Mesh(new THREE.CircleGeometry(TRAY_SIZE * 0.71, 48), floorMat);
-    floor.rotation.x = -Math.PI / 2;
-    floor.receiveShadow = true;
-    this.scene.add(floor);
-
-    const rim = new THREE.Mesh(
-      new THREE.TorusGeometry(TRAY_SIZE * 0.71, 0.28, 12, 64),
-      new THREE.MeshStandardMaterial({ color: 0x7c4a21, roughness: 0.6 }),
-    );
-    rim.rotation.x = -Math.PI / 2;
-    rim.position.y = 0.12;
-    this.scene.add(rim);
+    this.rimMat = new THREE.MeshStandardMaterial({ color: 0x7c4a21, roughness: 0.6 });
 
     // Physics world
     this.world = new CANNON.World({ gravity: new CANNON.Vec3(0, -34, 0) });
@@ -143,20 +154,19 @@ export class DiceTray {
     ground.quaternion.setFromEuler(-Math.PI / 2, 0, 0);
     this.world.addBody(ground);
 
-    // Four invisible walls slightly inside the visible rim
-    const wallDist = TRAY_SIZE * 0.62;
-    const wallDefs: [CANNON.Vec3, number][] = [
-      [new CANNON.Vec3(wallDist, WALL_HEIGHT / 2, 0), -Math.PI / 2],
-      [new CANNON.Vec3(-wallDist, WALL_HEIGHT / 2, 0), Math.PI / 2],
-      [new CANNON.Vec3(0, WALL_HEIGHT / 2, wallDist), Math.PI],
-      [new CANNON.Vec3(0, WALL_HEIGHT / 2, -wallDist), 0],
+    // Four invisible walls; positioned along the tray edges in rebuildTray()
+    const wallDefs: { axis: 'x' | 'z'; sign: number; yRot: number }[] = [
+      { axis: 'x', sign: 1, yRot: -Math.PI / 2 },
+      { axis: 'x', sign: -1, yRot: Math.PI / 2 },
+      { axis: 'z', sign: 1, yRot: Math.PI },
+      { axis: 'z', sign: -1, yRot: 0 },
     ];
-    for (const [pos, yRot] of wallDefs) {
+    for (const { axis, sign, yRot } of wallDefs) {
       const wall = new CANNON.Body({ type: CANNON.Body.STATIC, material: groundMat });
       wall.addShape(new CANNON.Plane());
-      wall.position.copy(pos);
       wall.quaternion.setFromEuler(0, yRot, 0);
       this.world.addBody(wall);
+      this.walls.push({ body: wall, axis, sign });
     }
     // Ceiling keeps wild throws inside
     const ceiling = new CANNON.Body({ type: CANNON.Body.STATIC, material: groundMat });
@@ -191,6 +201,7 @@ export class DiceTray {
     this.scene.add(this.dieMesh);
 
     this.syncMesh();
+    this.rebuildTray(this.trayHx, this.trayHz);
     this.resize();
     this.lastTime = performance.now();
     requestAnimationFrame(this.tick);
@@ -199,12 +210,73 @@ export class DiceTray {
   resize(): void {
     const parent = this.canvas.parentElement;
     if (!parent) return;
-    const size = Math.min(parent.clientWidth, parent.clientHeight);
-    if (size > 0) {
-      this.renderer.setSize(size, size, false);
-      this.camera.aspect = 1;
-      this.camera.updateProjectionMatrix();
+    const w = parent.clientWidth;
+    const h = parent.clientHeight;
+    if (w <= 0 || h <= 0) return;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+
+    // Fit the tray to the patch of ground the camera can actually see,
+    // so the whole throwing area is on screen (nothing cut off).
+    const { hx, hz } = this.visibleGroundExtents();
+    this.rebuildTray(Math.max(hx - TRAY_MARGIN, 3), Math.max(hz - TRAY_MARGIN, 3));
+  }
+
+  /** Half-extents of the ground plane (y=0) visible through the camera. */
+  private visibleGroundExtents(): { hx: number; hz: number } {
+    let hx = Infinity;
+    let hz = Infinity;
+    const v = new THREE.Vector3();
+    const cam = this.camera.position;
+    for (const [nx, ny] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      v.set(nx, ny, 0.5).unproject(this.camera).sub(cam);
+      const t = -cam.y / v.y;
+      hx = Math.min(hx, Math.abs(cam.x + v.x * t));
+      hz = Math.min(hz, Math.abs(cam.z + v.z * t));
     }
+    return { hx, hz };
+  }
+
+  /** (Re)build the visible floor + rim and reposition the physics walls. */
+  private rebuildTray(hx: number, hz: number): void {
+    this.trayHx = hx;
+    this.trayHz = hz;
+
+    for (const { body, axis, sign } of this.walls) {
+      body.position.set(axis === 'x' ? sign * hx : 0, WALL_HEIGHT / 2, axis === 'z' ? sign * hz : 0);
+    }
+
+    if (this.floorMesh) {
+      this.floorMesh.geometry.dispose();
+      this.scene.remove(this.floorMesh);
+    }
+    if (this.rimMesh) {
+      this.rimMesh.geometry.dispose();
+      this.scene.remove(this.rimMesh);
+    }
+
+    const corner = Math.min(1.6, hx, hz);
+    const floorShape = new THREE.Shape();
+    traceRoundedRect(floorShape, hx + 0.3, hz + 0.3, corner);
+    this.floorMesh = new THREE.Mesh(new THREE.ShapeGeometry(floorShape, 16), this.floorMat);
+    this.floorMesh.rotation.x = -Math.PI / 2;
+    this.floorMesh.receiveShadow = true;
+    this.scene.add(this.floorMesh);
+
+    const frame = new THREE.Shape();
+    traceRoundedRect(frame, hx + 0.8, hz + 0.8, corner + 0.4);
+    const hole = new THREE.Path();
+    traceRoundedRect(hole, hx + 0.3, hz + 0.3, corner);
+    frame.holes.push(hole);
+    this.rimMesh = new THREE.Mesh(
+      new THREE.ExtrudeGeometry(frame, { depth: 0.5, bevelEnabled: false, curveSegments: 16 }),
+      this.rimMat,
+    );
+    this.rimMesh.rotation.x = -Math.PI / 2;
+    this.rimMesh.position.y = 0.02;
+    this.rimMesh.castShadow = true;
+    this.scene.add(this.rimMesh);
   }
 
   get isRolling(): boolean {
@@ -227,15 +299,18 @@ export class DiceTray {
     const strength = Math.min(Math.max(params.strength, 0.25), 1);
 
     // Start from the side opposite the throw direction, up in the air
-    const startDist = TRAY_SIZE * 0.45;
-    this.dieBody.position.set(-dx * startDist, 4.5 + Math.random() * 1.5, -dz * startDist);
+    this.dieBody.position.set(
+      -dx * Math.max(this.trayHx - DIE_SIZE, 1),
+      4.5 + Math.random() * 1.5,
+      -dz * Math.max(this.trayHz - DIE_SIZE, 1),
+    );
     this.dieBody.quaternion.setFromEuler(
       Math.random() * Math.PI * 2,
       Math.random() * Math.PI * 2,
       Math.random() * Math.PI * 2,
     );
 
-    const speed = 9 + strength * 15;
+    const speed = 11 + strength * 17;
     this.dieBody.velocity.set(dx * speed, -3 - strength * 3, dz * speed);
     const spin = 14 + strength * 22;
     this.dieBody.angularVelocity.set(
@@ -261,14 +336,14 @@ export class DiceTray {
     const av = this.dieBody.angularVelocity.length();
     const elapsed = performance.now() - this.rollStartedAt;
 
-    if (v < 0.12 && av < 0.12 && elapsed > 500) {
+    if (v < 0.15 && av < 0.15 && elapsed > 350) {
       this.settleFrames += 1;
     } else {
       this.settleFrames = 0;
     }
 
-    const settled = this.settleFrames > 18;
-    const timedOut = elapsed > 8000;
+    const settled = this.settleFrames > 10;
+    const timedOut = elapsed > 6000;
     if (!settled && !timedOut) return;
 
     const { value, alignment } = topFace(this.dieBody.quaternion);
@@ -291,7 +366,7 @@ export class DiceTray {
     if (this.disposed) return;
     const dt = Math.min((time - this.lastTime) / 1000, 1 / 20);
     this.lastTime = time;
-    this.world.step(1 / 120, dt, 6);
+    this.world.step(1 / 120, dt * SIM_SPEED, 8);
     this.syncMesh();
     this.checkSettled();
     this.renderer.render(this.scene, this.camera);
