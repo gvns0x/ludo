@@ -67,6 +67,7 @@ export class Board {
   readonly svg: SVGSVGElement;
   private tokenLayer: SVGGElement;
   private tokens = new Map<string, SVGGElement>();
+  private yardMarks = new Map<PlayerColor, SVGRectElement>();
   /** Overridden positions while a token animates. */
   private animating = new Map<string, Cell>();
 
@@ -150,6 +151,26 @@ export class Board {
       this.svg.appendChild(
         el('polygon', { points, fill: PLAYER_COLORS[color], stroke: '#fdfaf3', 'stroke-width': 0.06 }),
       );
+    }
+
+    // Per-yard "your turn" markers (hidden until setActivePlayer)
+    for (const color of ['red', 'green', 'yellow', 'blue'] as PlayerColor[]) {
+      const o = YARD_ORIGIN[color];
+      const mark = el('rect', {
+        x: o.x + 0.22, y: o.y + 0.22, width: 5.56, height: 5.56, rx: 0.32,
+        fill: 'none', stroke: '#ffffff', 'stroke-width': 0.3,
+        class: 'yard-active',
+      });
+      mark.style.display = 'none';
+      this.svg.appendChild(mark);
+      this.yardMarks.set(color, mark);
+    }
+  }
+
+  /** Pulse a marker around the yard of the player whose turn it is. */
+  setActivePlayer(color: PlayerColor | null): void {
+    for (const [c, mark] of this.yardMarks) {
+      mark.style.display = c === color ? '' : 'none';
     }
   }
 

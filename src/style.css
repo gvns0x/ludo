@@ -53,13 +53,37 @@ body {
 }
 
 .turn-chip {
-  padding: 6px 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 18px;
   border-radius: 999px;
-  font-weight: 700;
-  font-size: 14px;
+  font-weight: 800;
+  font-size: 16px;
   color: #fff;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
   margin-left: auto;
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  animation: chip-pulse 1.6s ease-out infinite;
+}
+
+.turn-chip[hidden] {
+  display: none;
+}
+
+.turn-chip::before {
+  content: '';
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #fff;
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes chip-pulse {
+  0% { box-shadow: 0 0 0 0 var(--chip-glow, transparent); }
+  75% { box-shadow: 0 0 0 13px rgba(0, 0, 0, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(0, 0, 0, 0); }
 }
 
 .stage {
@@ -85,11 +109,12 @@ body {
   display: none;
 }
 
-/* Stacked (no phones connected): board on top, dice tray below. */
+/* Stacked (no phones connected): board on top, full-width dice tray below. */
 .play-area.stacked {
   --dice-size: clamp(110px, 26dvh, 260px);
   flex-direction: column;
   gap: 10px;
+  width: 100%;
 }
 
 .play-area.stacked .board-wrap {
@@ -99,7 +124,7 @@ body {
 
 .play-area.stacked .dice-wrap {
   position: relative;
-  width: var(--dice-size);
+  width: 100%;
   height: var(--dice-size);
 }
 
@@ -146,6 +171,11 @@ body {
 
 .token-ring {
   animation: ring-pulse 0.9s ease-in-out infinite;
+}
+
+.yard-active {
+  pointer-events: none;
+  animation: ring-pulse 1.2s ease-in-out infinite;
 }
 
 @keyframes ring-pulse {

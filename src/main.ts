@@ -299,6 +299,8 @@ function refreshTurnUi(): void {
   const color = currentPlayer(state);
   turnChip.textContent = `${NAMES[color]}'s turn`;
   turnChip.style.background = PLAYER_COLORS[color];
+  turnChip.style.setProperty('--chip-glow', `${PLAYER_COLORS[color]}99`);
+  board?.setActivePlayer(color);
   if (state.phase === 'roll') {
     const remote = hub?.hasClaim(color);
     setStatus(remote ? `${NAMES[color]}: throw from your phone (or here)` : `${NAMES[color]}: throw the dice!`);
@@ -319,6 +321,7 @@ function showWinner(color: PlayerColor): void {
   $('winner-text').textContent = `${NAMES[color]} wins! 🎉`;
   winnerOverlay.hidden = false;
   diceWrap.classList.remove('throwable');
+  board?.setActivePlayer(null);
 }
 
 $('btn-again').addEventListener('click', () => {
