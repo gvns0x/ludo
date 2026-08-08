@@ -97,7 +97,12 @@ body {
 }
 
 .token-ring {
-  animation: pulse 0.9s ease-in-out infinite;
+  animation: ring-pulse 0.9s ease-in-out infinite;
+}
+
+@keyframes ring-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
 }
 
 @keyframes pulse {

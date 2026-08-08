@@ -312,6 +312,20 @@ function renderClaimDots(claims: Map<PlayerColor, string>): void {
   }
 }
 
+// Test hook: open the page with ?debug and call __ludoDebug.roll(6) in the
+// console to force a dice value (skips the physics simulation).
+if (new URLSearchParams(location.search).has('debug')) {
+  (window as unknown as Record<string, unknown>).__ludoDebug = {
+    roll: (value: number) => {
+      if (!state || !canThrowNow()) return 'cannot roll now';
+      lastRoll = { color: currentPlayer(state), value };
+      handleRolled(value);
+      return `rolled ${value}`;
+    },
+    state: () => state,
+  };
+}
+
 function broadcast(): void {
   if (!hub || !state) return;
   hub.updateState({
