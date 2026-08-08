@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#14532d" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎲</text></svg>" />
+    <title>Ludo Dice Remote</title>
+    <script type="module" src="/src/remote-main.ts"></script>
+  </head>
+  <body class="remote-body">
+    <div id="remote-app">
+      <!-- Join screen -->
+      <div id="join-screen" class="remote-screen">
+        <h1 class="title">🎲</h1>
+        <h2>Join the game</h2>
+        <input id="room-input" class="room-input" maxlength="4" autocomplete="off"
+               autocapitalize="characters" spellcheck="false" placeholder="CODE" />
+        <button id="btn-join" class="btn btn-primary">Connect</button>
+        <p id="join-status" class="hint"></p>
+      </div>
+
+      <!-- Color pick screen -->
+      <div id="pick-screen" class="remote-screen" hidden>
+        <h2>Who are you?</h2>
+        <div id="color-buttons" class="color-buttons"></div>
+        <p class="hint">Pick your color. Greyed-out colors are taken.</p>
+      </div>
+
+      <!-- Throw screen -->
+      <div id="throw-screen" class="remote-screen throw-screen" hidden>
+        <div id="throw-status" class="throw-status">Waiting…</div>
+        <div id="throw-area" class="throw-area">
+          <div id="throw-dice" class="throw-dice">🎲</div>
+          <div id="throw-hint" class="throw-hint">Shake or swipe up to throw</div>
+        </div>
+        <div id="last-roll" class="last-roll"></div>
+        <button id="btn-motion" class="btn btn-small" hidden>Enable shake</button>
+      </div>
+    </div>
+  </body>
+</html>
