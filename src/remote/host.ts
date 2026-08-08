@@ -18,6 +18,8 @@ export interface RemoteHubCallbacks {
   onThrow: (color: PlayerColor, params: { dirX: number; dirZ: number; strength: number }) => void;
   /** Claims changed (phone connected/disconnected/picked a color). */
   onClaimsChanged: (claimed: Map<PlayerColor, string>) => void;
+  /** Number of connected phones changed. */
+  onConnectionsChanged: (count: number) => void;
   onReady: (roomCode: string) => void;
   onError: (message: string) => void;
 }
@@ -47,11 +49,18 @@ export class RemoteHub {
       conn.on('close', () => this.dropConnection(conn));
       conn.on('error', () => this.dropConnection(conn));
       conn.on('open', () => this.sendState(conn));
+      callbacks.onConnectionsChanged(this.connections.size);
     });
   }
 
+  /** Number of currently connected phones. */
+  get connectionCount(): number {
+    return this.connections.size;
+  }
+
   private dropConnection(conn: DataConnection): void {
-    this.connections.delete(conn.connectionId);
+    if (!this.connections.delete(conn.connectionId)) return;
+    this.callbacks.onConnectionsChanged(this.connections.size);
     let changed = false;
     for (const [color, id] of this.claims) {
       if (id === conn.connectionId) {

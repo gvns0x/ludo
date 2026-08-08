@@ -19,8 +19,10 @@
       </header>
 
       <main class="stage">
-        <div id="board-wrap" class="board-wrap" hidden>
-          <div id="board-container" class="board-container"></div>
+        <div id="play-area" class="play-area stacked" hidden>
+          <div id="board-wrap" class="board-wrap">
+            <div id="board-container" class="board-container"></div>
+          </div>
           <div id="dice-wrap" class="dice-wrap">
             <canvas id="dice-canvas"></canvas>
             <div id="dice-hint" class="dice-hint" hidden>Swipe or tap to throw</div>
@@ -39,6 +41,10 @@
             <button class="btn choice" data-players="2">2</button>
             <button class="btn choice" data-players="3">3</button>
             <button class="btn choice" data-players="4">4</button>
+          </div>
+          <div id="color-select" class="color-select" hidden>
+            <p class="label">Pick your colors</p>
+            <div id="color-rows" class="color-rows"></div>
           </div>
           <button id="btn-start" class="btn btn-primary" disabled>Start game</button>
           <p class="hint">Play on this device, or connect phones as dice throwers once the game starts.</p>

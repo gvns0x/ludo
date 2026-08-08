@@ -16,7 +16,7 @@ import { remoteUrlForRoom } from './remote/protocol';
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
 const setupEl = $('setup');
-const boardWrap = $('board-wrap');
+const playArea = $('play-area');
 const statusEl = $('status');
 const turnChip = $('turn-chip');
 const diceWrap = $('dice-wrap');
@@ -42,25 +42,83 @@ let busy = false; // token animation in progress
 
 // ---------- setup screen ----------
 
+const ALL_COLORS: PlayerColor[] = ['red', 'green', 'yellow', 'blue'];
+
 let chosenPlayers = 0;
+/** Color picked by each player (index = turn order). */
+let playerColors: PlayerColor[] = [];
+
 for (const btn of document.querySelectorAll<HTMLButtonElement>('.choice')) {
   btn.addEventListener('click', () => {
     chosenPlayers = Number(btn.dataset.players);
     document.querySelectorAll('.choice').forEach((b) => b.classList.remove('selected'));
     btn.classList.add('selected');
+    buildColorRows(chosenPlayers);
+    $('color-select').hidden = false;
     $<HTMLButtonElement>('btn-start').disabled = false;
+  });
+}
+
+function buildColorRows(count: number): void {
+  playerColors = colorsForPlayerCount(count).slice();
+  const rows = $('color-rows');
+  rows.innerHTML = '';
+  for (let p = 0; p < count; p++) {
+    const row = document.createElement('div');
+    row.className = 'color-row';
+
+    const label = document.createElement('span');
+    label.className = 'color-row-label';
+    label.textContent = `Player ${p + 1}`;
+    row.appendChild(label);
+
+    const swatches = document.createElement('div');
+    swatches.className = 'swatches';
+    for (const color of ALL_COLORS) {
+      const swatch = document.createElement('button');
+      swatch.type = 'button';
+      swatch.className = 'swatch';
+      swatch.dataset.color = color;
+      swatch.style.background = PLAYER_COLORS[color];
+      swatch.setAttribute('aria-label', `${NAMES[color]} for player ${p + 1}`);
+      swatch.addEventListener('click', () => pickColor(p, color));
+      swatches.appendChild(swatch);
+    }
+    row.appendChild(swatches);
+    rows.appendChild(row);
+  }
+  refreshSwatches();
+}
+
+function pickColor(player: number, color: PlayerColor): void {
+  const holder = playerColors.indexOf(color);
+  if (holder === player) return;
+  // If another player holds this color, they take this player's old one.
+  if (holder !== -1) playerColors[holder] = playerColors[player];
+  playerColors[player] = color;
+  refreshSwatches();
+}
+
+function refreshSwatches(): void {
+  const rows = $('color-rows').querySelectorAll('.color-row');
+  rows.forEach((row, p) => {
+    for (const swatch of row.querySelectorAll<HTMLButtonElement>('.swatch')) {
+      const color = swatch.dataset.color as PlayerColor;
+      swatch.classList.toggle('selected', playerColors[p] === color);
+      swatch.classList.toggle('taken', playerColors[p] !== color && playerColors.includes(color));
+    }
   });
 }
 
 $('btn-start').addEventListener('click', () => {
   if (!chosenPlayers) return;
-  startGame(colorsForPlayerCount(chosenPlayers));
+  startGame(playerColors.slice());
 });
 
 function startGame(colors: PlayerColor[]): void {
   state = createGame(colors);
   setupEl.hidden = true;
-  boardWrap.hidden = false;
+  playArea.hidden = false;
   statusEl.hidden = false;
   turnChip.hidden = false;
   btnConnect.hidden = false;
@@ -76,9 +134,21 @@ function startGame(colors: PlayerColor[]): void {
     window.addEventListener('resize', () => tray?.resize());
     setupLocalThrow();
   }
+  updateLayout();
   board.render(state);
   refreshTurnUi();
   broadcast();
+}
+
+/**
+ * With no phones connected the dice tray sits below the board (stacked);
+ * once phones throw remotely it overlays the board center instead.
+ */
+function updateLayout(): void {
+  const overlay = (hub?.connectionCount ?? 0) > 0;
+  playArea.classList.toggle('overlay', overlay);
+  playArea.classList.toggle('stacked', !overlay);
+  tray?.resize();
 }
 
 // ---------- dice throwing ----------
@@ -253,7 +323,7 @@ function showWinner(color: PlayerColor): void {
 
 $('btn-again').addEventListener('click', () => {
   winnerOverlay.hidden = true;
-  boardWrap.hidden = true;
+  playArea.hidden = true;
   statusEl.hidden = true;
   turnChip.hidden = true;
   setupEl.hidden = false;
@@ -294,6 +364,9 @@ function ensureHub(): void {
     onClaimsChanged: (claims) => {
       renderClaimDots(claims);
       refreshTurnUi();
+    },
+    onConnectionsChanged: () => {
+      updateLayout();
     },
   });
   renderClaimDots(new Map());

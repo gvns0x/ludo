@@ -73,11 +73,59 @@ body {
   min-height: 0;
 }
 
-.board-wrap {
+.play-area {
   position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+}
+
+.play-area[hidden] {
+  display: none;
+}
+
+/* Stacked (no phones connected): board on top, dice tray below. */
+.play-area.stacked {
+  --dice-size: clamp(110px, 26dvh, 260px);
+  flex-direction: column;
+  gap: 10px;
+}
+
+.play-area.stacked .board-wrap {
+  width: min(94vw, calc(100dvh - 160px - var(--dice-size)), 780px);
+  aspect-ratio: 1;
+}
+
+.play-area.stacked .dice-wrap {
+  position: relative;
+  width: var(--dice-size);
+  height: var(--dice-size);
+}
+
+/* Overlay (phones connected): dice tray floats over the board center. */
+.play-area.overlay {
   width: min(94vw, calc(100dvh - 150px));
   aspect-ratio: 1;
   max-width: 780px;
+}
+
+.play-area.overlay .board-wrap {
+  width: 100%;
+  height: 100%;
+}
+
+.play-area.overlay .dice-wrap {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 46%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+}
+
+.board-wrap {
+  position: relative;
 }
 
 .board-container,
@@ -111,12 +159,6 @@ body {
 }
 
 .dice-wrap {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 46%;
-  aspect-ratio: 1;
-  transform: translate(-50%, -50%);
   pointer-events: none;
   display: flex;
   align-items: center;
@@ -252,6 +294,53 @@ body {
   background: var(--felt);
   color: #fff;
   border-color: var(--felt-dark);
+}
+
+.color-select {
+  margin-bottom: 20px;
+}
+
+.color-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin: 8px 0;
+}
+
+.color-row-label {
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.swatches {
+  display: flex;
+  gap: 8px;
+}
+
+.swatch {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 50%;
+  border: 3px solid transparent;
+  cursor: pointer;
+  opacity: 0.4;
+  transition: transform 0.08s ease, opacity 0.12s ease;
+}
+
+.swatch.taken {
+  opacity: 0.18;
+}
+
+.swatch.selected {
+  opacity: 1;
+  border-color: var(--ink);
+  transform: scale(1.12);
+}
+
+.swatch:active {
+  transform: scale(0.92);
 }
 
 .hint {
