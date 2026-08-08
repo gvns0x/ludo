@@ -93,9 +93,12 @@ export class DiceTray {
   private rimMesh: THREE.Mesh | null = null;
   private floorMat: THREE.MeshStandardMaterial;
   private rimMat: THREE.MeshStandardMaterial;
-  private walls: { body: CANNON.Body; axis: 'x' | 'z'; sign: number }[] = [];
+  private walls: CANNON.Body[] = [];
   private trayHx = 5;
   private trayHz = 5;
+  /** Ground-level half-extents of the area visible through the camera. */
+  private visHx = 6.5;
+  private visHz = 6.5;
   private rolling = false;
   private settleFrames = 0;
   private rollStartedAt = 0;
@@ -154,19 +157,12 @@ export class DiceTray {
     ground.quaternion.setFromEuler(-Math.PI / 2, 0, 0);
     this.world.addBody(ground);
 
-    // Four invisible walls; positioned along the tray edges in rebuildTray()
-    const wallDefs: { axis: 'x' | 'z'; sign: number; yRot: number }[] = [
-      { axis: 'x', sign: 1, yRot: -Math.PI / 2 },
-      { axis: 'x', sign: -1, yRot: Math.PI / 2 },
-      { axis: 'z', sign: 1, yRot: Math.PI },
-      { axis: 'z', sign: -1, yRot: 0 },
-    ];
-    for (const { axis, sign, yRot } of wallDefs) {
+    // Four invisible walls; aligned with the camera frustum in updateWalls()
+    for (let i = 0; i < 4; i++) {
       const wall = new CANNON.Body({ type: CANNON.Body.STATIC, material: groundMat });
       wall.addShape(new CANNON.Plane());
-      wall.quaternion.setFromEuler(0, yRot, 0);
       this.world.addBody(wall);
-      this.walls.push({ body: wall, axis, sign });
+      this.walls.push(wall);
     }
     // Ceiling keeps wild throws inside
     const ceiling = new CANNON.Body({ type: CANNON.Body.STATIC, material: groundMat });
@@ -202,6 +198,7 @@ export class DiceTray {
 
     this.syncMesh();
     this.rebuildTray(this.trayHx, this.trayHz);
+    this.updateWalls();
     this.resize();
     this.lastTime = performance.now();
     requestAnimationFrame(this.tick);
@@ -220,11 +217,15 @@ export class DiceTray {
     // Fit the tray to the patch of ground the camera can actually see,
     // so the whole throwing area is on screen (nothing cut off).
     const { hx, hz } = this.visibleGroundExtents();
+    this.visHx = hx;
+    this.visHz = hz;
     this.rebuildTray(Math.max(hx - TRAY_MARGIN, 3), Math.max(hz - TRAY_MARGIN, 3));
+    this.updateWalls();
   }
 
   /** Half-extents of the ground plane (y=0) visible through the camera. */
   private visibleGroundExtents(): { hx: number; hz: number } {
+    this.camera.updateMatrixWorld();
     let hx = Infinity;
     let hz = Infinity;
     const v = new THREE.Vector3();
@@ -238,14 +239,46 @@ export class DiceTray {
     return { hx, hz };
   }
 
-  /** (Re)build the visible floor + rim and reposition the physics walls. */
+  /**
+   * Align the invisible walls with the camera's frustum side planes, pulled
+   * inward by a margin. Unlike vertical walls at the visible floor edges,
+   * these keep the die inside the view at any height: what's visible at
+   * ground level is wider than what's visible mid-air, and a bouncing die
+   * near a vertical wall could leave the screen.
+   */
+  private updateWalls(): void {
+    this.camera.updateMatrixWorld();
+    const cam = this.camera.position;
+    const ray = (nx: number, ny: number) =>
+      new THREE.Vector3(nx, ny, 0.5).unproject(this.camera).sub(cam).normalize();
+    const sides: [THREE.Vector3, THREE.Vector3][] = [
+      [ray(-1, -1), ray(-1, 1)], // left
+      [ray(1, -1), ray(1, 1)], // right
+      [ray(-1, 1), ray(1, 1)], // far (top of the canvas)
+      [ray(-1, -1), ray(1, -1)], // near (bottom of the canvas)
+    ];
+    const toCenter = cam.clone().negate();
+    const q = new THREE.Quaternion();
+    const zAxis = new THREE.Vector3(0, 0, 1);
+    sides.forEach(([a, b], i) => {
+      const normal = new THREE.Vector3().crossVectors(a, b).normalize();
+      if (normal.dot(toCenter) < 0) normal.negate();
+      q.setFromUnitVectors(zAxis, normal);
+      const wall = this.walls[i];
+      wall.quaternion.set(q.x, q.y, q.z, q.w);
+      // The plane passes through the camera; push it inward by the margin.
+      wall.position.set(
+        cam.x + normal.x * TRAY_MARGIN,
+        cam.y + normal.y * TRAY_MARGIN,
+        cam.z + normal.z * TRAY_MARGIN,
+      );
+    });
+  }
+
+  /** (Re)build the visible floor + rim to the given half-extents. */
   private rebuildTray(hx: number, hz: number): void {
     this.trayHx = hx;
     this.trayHz = hz;
-
-    for (const { body, axis, sign } of this.walls) {
-      body.position.set(axis === 'x' ? sign * hx : 0, WALL_HEIGHT / 2, axis === 'z' ? sign * hz : 0);
-    }
 
     if (this.floorMesh) {
       this.floorMesh.geometry.dispose();
@@ -298,11 +331,15 @@ export class DiceTray {
     const dz = params.dirZ / len;
     const strength = Math.min(Math.max(params.strength, 0.25), 1);
 
-    // Start from the side opposite the throw direction, up in the air
+    // Start from the side opposite the throw direction, up in the air.
+    // The visible area shrinks with height (perspective), so scale the
+    // start offset down to stay on screen at the spawn height.
+    const startY = 4.5 + Math.random() * 1.5;
+    const shrink = (this.camera.position.y - startY) / this.camera.position.y;
     this.dieBody.position.set(
-      -dx * Math.max(this.trayHx - DIE_SIZE, 1),
-      4.5 + Math.random() * 1.5,
-      -dz * Math.max(this.trayHz - DIE_SIZE, 1),
+      -dx * Math.max(this.visHx * shrink - TRAY_MARGIN * 1.6, 1),
+      startY,
+      -dz * Math.max(this.visHz * shrink - TRAY_MARGIN * 1.6, 1),
     );
     this.dieBody.quaternion.setFromEuler(
       Math.random() * Math.PI * 2,
