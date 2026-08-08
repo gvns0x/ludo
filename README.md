@@ -45,25 +45,16 @@ shake, swipe works over HTTP).
 
 ## Deployment (Netlify)
 
-The GitHub Actions workflow in `.github/workflows/netlify.yml`:
+The repository is linked directly to Netlify (site: **ludogo**), so Netlify's
+own CI handles everything — no tokens or secrets live in this public repo:
 
-- deploys **production** on every push to `main`;
-- deploys a **preview** for every pull request and comments the preview link
-  on the PR.
+- every push to `main` deploys production at
+  [ludogo.netlify.app](https://ludogo.netlify.app);
+- every pull request gets a **Deploy Preview** built automatically, and the
+  Netlify bot comments the preview link on the PR
+  (`https://deploy-preview-<PR>--ludogo.netlify.app`).
 
-### One-time setup
-
-1. Create a site on [Netlify](https://app.netlify.com) (Add new site → Deploy
-   manually → drag any folder, or `netlify sites:create` with the CLI).
-2. In the GitHub repository settings → *Secrets and variables* → *Actions*,
-   add:
-   - `NETLIFY_AUTH_TOKEN` — from Netlify: User settings → Applications →
-     Personal access tokens.
-   - `NETLIFY_SITE_ID` — from Netlify: Site configuration → Site details →
-     Site ID.
-
-That's it — the next push/PR will deploy. Preview URLs look like
-`https://pr-12--your-site.netlify.app`.
+Build settings come from `netlify.toml` (`npm run build` → `dist/`).
 
 ## How the dice physics work
 
