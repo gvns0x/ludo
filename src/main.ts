@@ -163,9 +163,13 @@ function handleRolled(value: number): void {
   board!.setHighlights(outcome.moves.map((m) => ({ color, tokenIndex: m.tokenIndex })));
   broadcast();
 
-  if (outcome.moves.length === 1) {
-    const only = outcome.moves[0];
-    setTimeout(() => void playMove(only.tokenIndex), 500);
+  // Auto-play when there's no real choice: a single move, or all moves are
+  // identical yard entries (any token entering lands on the same start cell).
+  const noChoice =
+    outcome.moves.length === 1 || outcome.moves.every((m) => m.from === -1);
+  if (noChoice) {
+    const first = outcome.moves[0];
+    setTimeout(() => void playMove(first.tokenIndex), 600);
   }
 }
 

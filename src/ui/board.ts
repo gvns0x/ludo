@@ -228,8 +228,9 @@ export class Board {
     );
     g.appendChild(el('circle', { cx: 0, cy: 0, r: 0.17, fill: '#fff', opacity: 0.9 }));
     const ring = el('circle', {
-      cx: 0, cy: 0, r: 0.52, fill: 'none',
-      stroke: '#fff', 'stroke-width': 0.09, class: 'token-ring',
+      cx: 0, cy: 0, r: 0.56, fill: 'none',
+      stroke: '#2b2118', 'stroke-width': 0.11, 'stroke-dasharray': '0.18 0.11',
+      class: 'token-ring',
     });
     ring.style.display = 'none';
     g.appendChild(ring);
