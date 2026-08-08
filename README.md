@@ -30,19 +30,6 @@ roll is genuinely physical.
 > offers on HTTPS. The Netlify deployment has HTTPS out of the box. Swiping
 > always works, even without motion access.
 
-## Development
-
-```bash
-npm install
-npm run dev        # local dev server
-npm test           # unit tests (game rules + dice face math)
-npm run build      # type-check + production build to dist/
-```
-
-To try the phone remote locally, both devices must reach the dev server; run
-`npx vite --host` and open the LAN URL on the phone (HTTPS is only needed for
-shake, swipe works over HTTP).
-
 ## Deployment (Netlify)
 
 The repository is linked directly to Netlify (site: **ludogo**), so Netlify's
