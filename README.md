@@ -19,10 +19,11 @@ roll is genuinely physical.
 
 ## Playing
 
-1. Open the game on the iPad (or any browser), pick the number of players.
-2. Either pass-and-play on the same device (swipe the dice tray in the middle
-   of the board), or tap **Connect phones** and let each player scan the QR
-   code with their own phone.
+1. Open the game on the iPad (or any browser), pick the number of players and
+   each player's color.
+2. Either pass-and-play on the same device (swipe the dice tray below the
+   board), or tap **Connect phones** and let each player scan the QR code with
+   their own phone — the tray then moves to the middle of the board.
 3. On the phone: pick your color, then **shake your phone** (grant motion
    access when asked) or swipe up to throw. Watch the die tumble on the iPad.
 
