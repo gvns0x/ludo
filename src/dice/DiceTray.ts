@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
-import { FACE_VALUES, topFace } from './faces';
+import { FACE_VALUES, nearestFlatQuaternion, topFace } from './faces';
 
 export interface ThrowParams {
   /** Horizontal throw direction (normalized-ish); x is right, z is toward viewer. */
@@ -102,6 +102,17 @@ export class DiceTray {
   private rolling = false;
   private settleFrames = 0;
   private rollStartedAt = 0;
+  /** How many times we tipped a leaning die back into play this roll. */
+  private tiltFixes = 0;
+  /** Final micro-animation easing a tilted die onto the nearest flat face. */
+  private settleEase: {
+    fromQ: THREE.Quaternion;
+    toQ: THREE.Quaternion;
+    fromP: THREE.Vector3;
+    toP: THREE.Vector3;
+    start: number;
+    duration: number;
+  } | null = null;
   private resolveRoll: ((value: number) => void) | null = null;
   private lastTime = 0;
   private disposed = false;
@@ -151,6 +162,12 @@ export class DiceTray {
     this.world.addContactMaterial(
       new CANNON.ContactMaterial(groundMat, dieMat, { friction: 0.35, restitution: 0.42 }),
     );
+    // Near-frictionless walls: the die can't get enough grip to rest leaning
+    // against one, so it slides down and tips onto a flat face instead.
+    const wallMat = new CANNON.Material('wall');
+    this.world.addContactMaterial(
+      new CANNON.ContactMaterial(wallMat, dieMat, { friction: 0.01, restitution: 0.35 }),
+    );
 
     const ground = new CANNON.Body({ type: CANNON.Body.STATIC, material: groundMat });
     ground.addShape(new CANNON.Plane());
@@ -159,13 +176,13 @@ export class DiceTray {
 
     // Four invisible walls; aligned with the camera frustum in updateWalls()
     for (let i = 0; i < 4; i++) {
-      const wall = new CANNON.Body({ type: CANNON.Body.STATIC, material: groundMat });
+      const wall = new CANNON.Body({ type: CANNON.Body.STATIC, material: wallMat });
       wall.addShape(new CANNON.Plane());
       this.world.addBody(wall);
       this.walls.push(wall);
     }
     // Ceiling keeps wild throws inside
-    const ceiling = new CANNON.Body({ type: CANNON.Body.STATIC, material: groundMat });
+    const ceiling = new CANNON.Body({ type: CANNON.Body.STATIC, material: wallMat });
     ceiling.addShape(new CANNON.Plane());
     ceiling.position.set(0, WALL_HEIGHT + 2, 0);
     ceiling.quaternion.setFromEuler(Math.PI / 2, 0, 0);
@@ -323,6 +340,8 @@ export class DiceTray {
     if (this.rolling) return Promise.reject(new Error('already rolling'));
     this.rolling = true;
     this.settleFrames = 0;
+    this.tiltFixes = 0;
+    this.settleEase = null;
     this.rollStartedAt = performance.now();
     this.onRollStart?.();
 
@@ -368,7 +387,7 @@ export class DiceTray {
   }
 
   private checkSettled(): void {
-    if (!this.rolling) return;
+    if (!this.rolling || this.settleEase) return;
     const v = this.dieBody.velocity.length();
     const av = this.dieBody.angularVelocity.length();
     const elapsed = performance.now() - this.rollStartedAt;
@@ -384,12 +403,20 @@ export class DiceTray {
     if (!settled && !timedOut) return;
 
     const { value, alignment } = topFace(this.dieBody.quaternion);
-    if (alignment < 0.98 && !timedOut) {
-      // Leaning against a wall or another edge case: nudge it back into play.
-      this.settleFrames = 0;
-      const p = this.dieBody.position;
-      this.dieBody.velocity.set(-p.x * 0.6, 5, -p.z * 0.6);
-      this.dieBody.angularVelocity.set(Math.random() * 8 - 4, 0, Math.random() * 8 - 4);
+    if (alignment < 0.98) {
+      if (!timedOut && this.tiltFixes < 2) {
+        // Leaning against a wall: give it a gentle tip back into play,
+        // like a die teetering off an obstacle.
+        this.tiltFixes += 1;
+        this.settleFrames = 0;
+        const p = this.dieBody.position;
+        this.dieBody.velocity.set(-p.x * 0.45, 2.5 + Math.random() * 0.8, -p.z * 0.45);
+        this.dieBody.angularVelocity.set(Math.random() * 5 - 2.5, 0, Math.random() * 5 - 2.5);
+        return;
+      }
+      // Still tilted after nudging (or out of time): guarantee a clean result
+      // by easing the die onto its nearest flat face with a short animation.
+      this.beginSettleEase();
       return;
     }
 
@@ -399,11 +426,54 @@ export class DiceTray {
     resolve?.(value);
   }
 
+  /** Start a short animation that rotates the die onto its nearest flat face. */
+  private beginSettleEase(): void {
+    const bq = this.dieBody.quaternion;
+    const fromQ = new THREE.Quaternion(bq.x, bq.y, bq.z, bq.w);
+    const flat = nearestFlatQuaternion(bq);
+    const toQ = new THREE.Quaternion(flat.x, flat.y, flat.z, flat.w);
+    // Take the short way around.
+    if (fromQ.dot(toQ) < 0) toQ.set(-toQ.x, -toQ.y, -toQ.z, -toQ.w);
+
+    const half = DIE_SIZE / 2;
+    const p = this.dieBody.position;
+    const fromP = new THREE.Vector3(p.x, p.y, p.z);
+    const toP = new THREE.Vector3(
+      THREE.MathUtils.clamp(p.x, -(this.trayHx - half), this.trayHx - half),
+      half,
+      THREE.MathUtils.clamp(p.z, -(this.trayHz - half), this.trayHz - half),
+    );
+
+    // Small corrections finish quickly; a die on its edge takes a beat longer.
+    const duration = 140 + (fromQ.angleTo(toQ) / (Math.PI / 4)) * 240;
+    this.settleEase = { fromQ, toQ, fromP, toP, start: performance.now(), duration };
+  }
+
+  private stepSettleEase(time: number): void {
+    const e = this.settleEase!;
+    const t = Math.min((time - e.start) / e.duration, 1);
+    const s = t * t * (3 - 2 * t); // smoothstep
+    const q = new THREE.Quaternion().slerpQuaternions(e.fromQ, e.toQ, s);
+    const p = new THREE.Vector3().lerpVectors(e.fromP, e.toP, s);
+    this.dieBody.quaternion.set(q.x, q.y, q.z, q.w);
+    this.dieBody.position.set(p.x, p.y, p.z);
+    this.dieBody.velocity.setZero();
+    this.dieBody.angularVelocity.setZero();
+    if (t < 1) return;
+
+    this.settleEase = null;
+    this.rolling = false;
+    const resolve = this.resolveRoll;
+    this.resolveRoll = null;
+    resolve?.(topFace(this.dieBody.quaternion).value);
+  }
+
   private tick = (time: number): void => {
     if (this.disposed) return;
     const dt = Math.min((time - this.lastTime) / 1000, 1 / 20);
     this.lastTime = time;
     this.world.step(1 / 120, dt * SIM_SPEED, 8);
+    if (this.settleEase) this.stepSettleEase(time);
     this.syncMesh();
     this.checkSettled();
     this.renderer.render(this.scene, this.camera);
