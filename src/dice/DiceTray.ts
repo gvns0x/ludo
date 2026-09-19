@@ -101,6 +101,8 @@ export class DiceTray {
   private visHz = 6.5;
   private rolling = false;
   private settleFrames = 0;
+  /** Frames the die has been nearly at rest but tilted (leaning on a wall). */
+  private leanFrames = 0;
   private rollStartedAt = 0;
   /** How many times we tipped a leaning die back into play this roll. */
   private tiltFixes = 0;
@@ -340,6 +342,7 @@ export class DiceTray {
     if (this.rolling) return Promise.reject(new Error('already rolling'));
     this.rolling = true;
     this.settleFrames = 0;
+    this.leanFrames = 0;
     this.tiltFixes = 0;
     this.settleEase = null;
     this.rollStartedAt = performance.now();
@@ -391,6 +394,19 @@ export class DiceTray {
     const v = this.dieBody.velocity.length();
     const av = this.dieBody.angularVelocity.length();
     const elapsed = performance.now() - this.rollStartedAt;
+    const timedOut = elapsed > 6000;
+
+    const { value, alignment } = topFace(this.dieBody.quaternion);
+    const tilted = alignment < 0.98;
+
+    // Catch a die coming to rest tilted (leaning on a wall) while it still
+    // has a little residual motion, so the tip-over blends into the roll
+    // instead of firing after the die has visibly stopped.
+    if (tilted && v < 0.6 && av < 0.6 && elapsed > 350) {
+      this.leanFrames += 1;
+    } else {
+      this.leanFrames = 0;
+    }
 
     if (v < 0.15 && av < 0.15 && elapsed > 350) {
       this.settleFrames += 1;
@@ -398,24 +414,21 @@ export class DiceTray {
       this.settleFrames = 0;
     }
 
+    if (!timedOut && this.leanFrames > 4 && this.tiltFixes < 2) {
+      // Gently roll the die off the wall, like it teetered and fell inward.
+      this.tiltFixes += 1;
+      this.leanFrames = 0;
+      this.settleFrames = 0;
+      this.tipOffWall();
+      return;
+    }
+
     const settled = this.settleFrames > 10;
-    const timedOut = elapsed > 6000;
     if (!settled && !timedOut) return;
 
-    const { value, alignment } = topFace(this.dieBody.quaternion);
-    if (alignment < 0.98) {
-      if (!timedOut && this.tiltFixes < 2) {
-        // Leaning against a wall: give it a gentle tip back into play,
-        // like a die teetering off an obstacle.
-        this.tiltFixes += 1;
-        this.settleFrames = 0;
-        const p = this.dieBody.position;
-        this.dieBody.velocity.set(-p.x * 0.45, 2.5 + Math.random() * 0.8, -p.z * 0.45);
-        this.dieBody.angularVelocity.set(Math.random() * 5 - 2.5, 0, Math.random() * 5 - 2.5);
-        return;
-      }
-      // Still tilted after nudging (or out of time): guarantee a clean result
-      // by easing the die onto its nearest flat face with a short animation.
+    if (tilted) {
+      // Still tilted after tip-overs (or out of time): guarantee a clean
+      // result by easing the die onto its nearest flat face.
       this.beginSettleEase();
       return;
     }
@@ -424,6 +437,28 @@ export class DiceTray {
     const resolve = this.resolveRoll;
     this.resolveRoll = null;
     resolve?.(value);
+  }
+
+  /**
+   * Tip a leaning die away from the wall with a small hop and a tumbling
+   * rotation toward the tray center — the way a die teetering on an edge
+   * falls over, not a jump across the tray.
+   */
+  private tipOffWall(): void {
+    const p = this.dieBody.position;
+    const len = Math.hypot(p.x, p.z) || 1;
+    const dx = -p.x / len;
+    const dz = -p.z / len;
+    const push = 1.4 + Math.random() * 0.5;
+    this.dieBody.velocity.set(dx * push, 1.6 + Math.random() * 0.6, dz * push);
+    // Angular velocity that rolls the die in the push direction (d cross up),
+    // with a touch of randomness so repeated tips don't look identical.
+    const roll = 3.2 + Math.random() * 1.2;
+    this.dieBody.angularVelocity.set(
+      -dz * roll + (Math.random() - 0.5),
+      0,
+      dx * roll + (Math.random() - 0.5),
+    );
   }
 
   /** Start a short animation that rotates the die onto its nearest flat face. */
